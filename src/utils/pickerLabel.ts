@@ -28,7 +28,10 @@ export function formatPricePerMillion(perMillion: number): string {
  * flags stay separate.
  */
 export function pickerLabel(
-  model: Pick<ProcessedModel, 'name'> & { pricing?: ProcessedModel['pricing'] }
+  model: Pick<ProcessedModel, 'name'> & {
+    pricing?: ProcessedModel['pricing'];
+    zdr?: boolean;
+  }
 ): string {
   const prompt = model.pricing?.promptPerMillion ?? 0;
   const completion = model.pricing?.completionPerMillion ?? 0;
@@ -37,17 +40,25 @@ export function pickerLabel(
     return model.name;
   }
 
+  // ZDR-marker: this figure is the zero-retention endpoint's price, not the headline. It is worth
+  // saying, because on a ZDR key it is the number that will actually be billed and it can differ
+  // substantially from the catalogue (ergo-1.0: 0.80/2.40 against 1.00/3.00).
+  const basis = model.zdr ? ' (ZDR)' : '';
   const price = ` · $${formatPricePerMillion(prompt)}/$${formatPricePerMillion(completion)}`;
-  return model.name + price + (model.pricing?.tiered ? '±' : '');
+  return model.name + price + (model.pricing?.tiered ? '±' : '') + basis;
 }
 
 /** Hover text for the same row, so the price is still readable when the label truncates. */
-export function formatPriceTooltip(pricing: ProcessedModel['pricing'] | undefined): string {
+export function formatPriceTooltip(
+  pricing: ProcessedModel['pricing'] | undefined,
+  zdr?: boolean
+): string {
   const prompt = pricing?.promptPerMillion ?? 0;
   const completion = pricing?.completionPerMillion ?? 0;
   if (prompt <= 0 && completion <= 0) {
     return '';
   }
   const base = `Price: $${formatPricePerMillion(prompt)}/M input, $${formatPricePerMillion(completion)}/M output`;
-  return pricing?.tiered ? `${base} (varies - see the model page)` : base;
+  const tier = pricing?.tiered ? `${base} (varies - see the model page)` : base;
+  return zdr ? `${tier} - zero-data-retention endpoint price` : tier;
 }

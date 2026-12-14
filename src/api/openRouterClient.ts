@@ -4,9 +4,12 @@ import { Logger } from '../utils/logger';
 import { normalizeApiKey } from '../utils/apiKeyUtils';
 import { parseModelReasoning } from '../utils/reasoningEffort';
 import { isVariablePrice } from '../utils/servedModel';
+import { buildZdrPrices, applyZdrPrices, ZdrEndpointRow } from '../utils/zdrPricing';
 
 const BASE_URL = 'https://openrouter.ai/api/v1';
 const MODELS_ENDPOINT = `${BASE_URL}/models`;
+// Public: no key, and it is the only source of per-endpoint (ZDR) pricing.
+const ZDR_ENDPOINT = `${BASE_URL}/endpoints/zdr`;
 
 /**
  * Bound the catalogue fetch. A scheduled refresh holds its single-flight flag until the request
@@ -82,9 +85,23 @@ export class OpenRouterClient {
 
       Logger.info(`Fetched ${data.data.length} models from OpenRouter`);
 
-      return data.data
+      // A ZDR-restricted key is only ever served by ZDR endpoints, so the headline price on most rows
+      // is not what this account pays. Prefer the ZDR endpoint price where one exists. This is a
+      // second request, and it must never take the catalogue down with it: a failure here leaves the
+      // headline prices in place and says so once.
+      const zdr = await this.fetchZdrPrices(headers);
+
+      const processed = data.data
         .map((model) => this.processModel(model))
         .filter((m): m is ProcessedModel => m !== null);
+
+      const priced = applyZdrPrices(processed, zdr);
+      if (zdr.byId.size > 0) {
+        Logger.info(
+          `Applied ZDR endpoint prices to ${priced.filter((m) => m.zdr).length} of ${processed.length} models (${zdr.rows} endpoint rows)`
+        );
+      }
+      return priced;
     } catch (error) {
       Logger.error('Failed to fetch models from OpenRouter', error);
       throw error;
@@ -131,6 +148,55 @@ export class OpenRouterClient {
   /**
    * Transform a raw OpenRouter model into our ProcessedModel format.
    */
+  /**
+   * The ZDR endpoint price map, or an empty map on any failure.
+   *
+   * Deliberately non-throwing: this is an enhancement to the catalogue, and an unreachable feed must
+   * not blank the model list (an exception inside provideLanguageModelChatInformation does exactly
+   * that). An empty map means "no ZDR prices known", which leaves the headline prices in place - the
+   * behaviour before this feature.
+   */
+  private async fetchZdrPrices(
+    headers: Record<string, string>
+  ): Promise<{ byId: Map<string, [number, number]>; rows: number }> {
+    const empty = { byId: new Map<string, [number, number]>(), rows: 0 };
+    try {
+      // The feed carries no account data, so the Authorization header is not sent with it.
+      const zdrHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'User-Agent': headers['User-Agent'],
+        Accept: 'application/json',
+      };
+
+      let payload: { data?: ZdrEndpointRow[] };
+      if (typeof fetch === 'function') {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), MODELS_TIMEOUT_MS);
+        try {
+          const response = await fetch(ZDR_ENDPOINT, {
+            headers: zdrHeaders,
+            signal: controller.signal,
+          });
+          if (!response.ok) {
+            Logger.warn(`ZDR endpoint list unavailable (HTTP ${response.status}); using headline prices`);
+            return empty;
+          }
+          payload = (await response.json()) as { data?: ZdrEndpointRow[] };
+        } finally {
+          clearTimeout(timer);
+        }
+      } else {
+        payload = await this.httpGetJson<{ data?: ZdrEndpointRow[] }>(ZDR_ENDPOINT, zdrHeaders);
+      }
+
+      const rows = Array.isArray(payload.data) ? payload.data : [];
+      return buildZdrPrices(rows);
+    } catch (error) {
+      Logger.warn('Could not read ZDR endpoint prices; using headline prices', error);
+      return empty;
+    }
+  }
+
   private processModel(raw: OpenRouterModel): ProcessedModel | null {
     try {
       const [provider, ...slugParts] = raw.id.split('/');
