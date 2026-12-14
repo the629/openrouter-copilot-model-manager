@@ -114,7 +114,34 @@ test('the ZDR marker does not disturb the tier marker or the free case', () => {
   assert.equal(pickerLabel(out[0]), 'a/x · $8.00/$40.00± (ZDR)');
 
   const free = { name: 'F', pricing: { promptPerMillion: 0, completionPerMillion: 0 }, zdr: true };
-  assert.equal(pickerLabel(free), 'F', 'a free model gets no price and no basis marker');
+  assert.equal(pickerLabel(free), 'F (ZDR)', 'a free ZDR row still names its basis');
+});
+
+test('a non-tiered model stays non-tiered through repricing', () => {
+  // The tier test above passes even if applyZdrPrices forces `tiered: true` on every row, which is
+  // the opposite of preserving it. This is the case that catches that mutation.
+  const models = [
+    { id: 'a/x', name: 'a/x', pricing: { promptPerMillion: 1.0, completionPerMillion: 2.0, tiered: false } },
+  ];
+  const { byId } = buildZdrPrices([
+    { model_id: 'a/x', pricing: { prompt: '0.0000008', completion: '0.0000024' } },
+  ]);
+  const out = applyZdrPrices(models, { byId, rows: 1 });
+
+  assert.equal(out[0].pricing?.tiered, false);
+  assert.equal(pickerLabel(out[0]), 'a/x · $0.80/$2.40 (ZDR)');
+});
+
+test('an equal prompt price takes the cheaper completion', () => {
+  // Feed order decides this if the comparison is prompt-only. Measured 2026-12-13, two live models
+  // are affected: google/gemma-3-4b-it lists 0.04/0.08 before 0.04/0.05, qwen/qwen3.8-27b lists
+  // 0.04/2.30 before 0.04/1.35.
+  const { byId } = buildZdrPrices([
+    { model_id: 'a/x', pricing: { prompt: '0.00000004', completion: '0.00000008' } },
+    { model_id: 'a/x', pricing: { prompt: '0.00000004', completion: '0.00000005' } },
+  ]);
+
+  assert.deepEqual(byId.get('a/x'), [0.04, 0.05]);
 });
 
 test('repricing reconciles isFree with the price now shown', () => {
@@ -144,7 +171,20 @@ test('the tooltip distinguishes a ZDR figure from a catalogue one', () => {
       'the one serving a request may cost more'
   );
   assert.equal(formatPriceTooltip(pricing, false), 'Price: $0.38/M input, $1.88/M output');
+  // An absent pricing object is not a free ZDR row, so it must stay silent.
   assert.equal(formatPriceTooltip(undefined, true), '');
+});
+
+test('a free ZDR row keeps its caveat, a free catalogue row stays silent', () => {
+  // 12 of the 377 ZDR-priced models came out at 0/0 on 2026-12-13. Those rows pass the webview's
+  // "free only" filter on the strength of their cheapest endpoint, so the caveat belongs in the one
+  // place it can still be read.
+  const free = { promptPerMillion: 0, completionPerMillion: 0 };
+  assert.equal(
+    formatPriceTooltip(free, true),
+    'Cheapest zero-data-retention endpoint is free; the one serving a request may cost more'
+  );
+  assert.equal(formatPriceTooltip(free, false), '');
 });
 
 test('a sub-cent price never renders as $0.00', () => {

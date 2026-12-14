@@ -36,16 +36,19 @@ export function pickerLabel(
   const prompt = model.pricing?.promptPerMillion ?? 0;
   const completion = model.pricing?.completionPerMillion ?? 0;
 
+  // The basis marker is decided before the free case. A model whose cheapest ZDR endpoint is free
+  // still got that zero from the ZDR feed (12 of the 377 ZDR-priced models on 2026-12-13), and
+  // unlabelled it is indistinguishable from a model with no price at all.
+  const basis = model.zdr ? ' (ZDR)' : '';
+
   if (prompt <= 0 && completion <= 0) {
-    return model.name;
+    return model.name + basis;
   }
 
-  // ZDR-marker: this figure came from the zero-retention endpoint feed rather than the headline. It
-  // is a FLOOR, not the bill. Measured 2026-12-13: deepseek-v4.1-flash-1017 had 56 ZDR endpoints
-  // whose prompt price spans 0.02 to 1.2 per million (60x), so the endpoint that actually serves a
-  // request can cost far more than the cheapest one quoted here. Saying "ZDR" identifies the basis;
-  // it must not imply a guarantee about the bill.
-  const basis = model.zdr ? ' (ZDR)' : '';
+  // A ZDR figure is a FLOOR, not the bill. Measured 2026-12-13: deepseek-v4.1-flash-1017 had 56 ZDR
+  // endpoints whose prompt price spans 0.02 to 1.2 per million (60x), so the endpoint that actually
+  // serves a request can cost far more than the cheapest one quoted here. Saying "ZDR" identifies
+  // the basis; it must not imply a guarantee about the bill.
   const price = ` · $${formatPricePerMillion(prompt)}/$${formatPricePerMillion(completion)}`;
   return model.name + price + (model.pricing?.tiered ? '±' : '') + basis;
 }
@@ -57,8 +60,15 @@ export function formatPriceTooltip(
 ): string {
   const prompt = pricing?.promptPerMillion ?? 0;
   const completion = pricing?.completionPerMillion ?? 0;
-  if (prompt <= 0 && completion <= 0) {
+  if (!pricing) {
     return '';
+  }
+  if (prompt <= 0 && completion <= 0) {
+    // A free ZDR row still came from the ZDR feed, and the caveat matters more here than anywhere:
+    // the model passes the webview's "free only" filter on the strength of its cheapest endpoint.
+    return zdr
+      ? 'Cheapest zero-data-retention endpoint is free; the one serving a request may cost more'
+      : '';
   }
   const base = `Price: $${formatPricePerMillion(prompt)}/M input, $${formatPricePerMillion(completion)}/M output`;
   const tier = pricing?.tiered ? `${base} (varies - see the model page)` : base;

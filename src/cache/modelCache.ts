@@ -6,7 +6,10 @@ const CACHE_KEY = 'openrouter-model-cache';
 const CACHE_META_KEY = 'openrouter-cache-meta';
 // Bumped to 4 when `pricing.timeVarying` was renamed to `pricing.tiered`: a cache written by
 // schema 3 has no `tiered` field, so every affected model would silently lose its `±` marker.
-export const CACHE_VERSION = '4';
+// Bumped to 5 when the picker was repriced from the ZDR endpoint feed: a schema-4 cache holds
+// catalogue HEADLINE prices with no `zdr` flag, so upgrading in place would keep showing the wrong
+// basis for this account until the next refresh, and read as if the overlay had simply not matched.
+export const CACHE_VERSION = '5';
 
 /**
  * Manages model cache with in-memory and persistent storage.

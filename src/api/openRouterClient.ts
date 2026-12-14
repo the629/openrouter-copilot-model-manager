@@ -100,6 +100,10 @@ export class OpenRouterClient {
         Logger.info(
           `Applied ZDR endpoint prices to ${priced.filter((m) => m.zdr).length} of ${processed.length} models (${zdr.rows} endpoint rows)`
         );
+      } else {
+        // Not decorative: without this the picker silently reverts to headline prices, which for a
+        // ZDR key overstate what is billed on most rows, and nothing else would report it.
+        Logger.warn('ZDR prices unavailable; the picker is showing catalogue headline prices');
       }
       return priced;
     } catch (error) {
@@ -187,6 +191,10 @@ export class OpenRouterClient {
       }
 
       const rows = Array.isArray(payload.data) ? payload.data : [];
+      if (rows.length === 0) {
+        // A 200 with a missing or empty `data` is a feed failure that reads as success elsewhere.
+        Logger.warn('ZDR endpoint feed carried no rows; using headline prices');
+      }
       return buildZdrPrices(rows);
     } catch (error) {
       Logger.warn('Could not read ZDR endpoint prices; using headline prices', error);

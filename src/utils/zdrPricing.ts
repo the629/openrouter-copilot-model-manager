@@ -71,7 +71,15 @@ export function buildZdrPrices(rows: ZdrEndpointRow[]): ZdrPrices {
     const completionPerM = round(completion * 1_000_000);
 
     const current = byId.get(id);
-    if (current === undefined || promptPerM < current[0]) {
+    // On an equal prompt price the cheaper completion wins. Strict `<` alone keeps whichever row
+    // the feed listed first, and the feed does list such ties: measured 2026-12-13,
+    // `google/gemma-3-4b-it` has 0.04/0.08 before 0.04/0.05 and `qwen/qwen3.8-27b` has 0.04/2.30
+    // before 0.04/1.35, so first-seen would have quoted a dominated price for both.
+    if (
+      current === undefined ||
+      promptPerM < current[0] ||
+      (promptPerM === current[0] && completionPerM < current[1])
+    ) {
       byId.set(id, [promptPerM, completionPerM]);
     }
   }
