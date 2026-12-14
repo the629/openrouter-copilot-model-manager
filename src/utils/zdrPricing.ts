@@ -87,7 +87,7 @@ export function buildZdrPrices(rows: ZdrEndpointRow[]): ZdrPrices {
  * information the user had before. Models that were repriced carry `zdr: true`, which `pickerLabel()`
  * turns into a marker so the reader can tell which basis the figure came from.
  */
-export function applyZdrPrices<T extends { id: string; pricing?: ProcessedPricing }>(
+export function applyZdrPrices<T extends { id: string; pricing?: ProcessedPricing; isFree?: boolean }>(
   models: T[],
   zdr: ZdrPrices
 ): Array<T & { zdr?: boolean }> {
@@ -96,17 +96,24 @@ export function applyZdrPrices<T extends { id: string; pricing?: ProcessedPricin
   return models.map((model) => {
     const pair = zdr.byId.get(model.id);
     if (!pair) return model;
+    const [promptPerMillion, completionPerMillion] = pair;
     return {
       ...model,
       zdr: true,
       pricing: {
         ...(model.pricing ?? { promptPerMillion: 0, completionPerMillion: 0 }),
-        promptPerMillion: pair[0],
-        completionPerMillion: pair[1],
-        // The ZDR endpoint price is a single tier. Carrying the catalogue's `tiered` marker over
-        // would put a "±" beside a figure that no longer varies.
-        tiered: false,
+        promptPerMillion,
+        completionPerMillion,
+        // `tiered` is NOT cleared here. It comes from `pricing.overrides` on the MODEL - token
+        // thresholds and UTC windows - so it describes the model, not the endpoint that quoted this
+        // row. Measured 2026-12-13: 86 of the 466 catalogue models carry overrides, and 36 of those
+        // 86 appear in the ZDR feed. `openai/gpt-6.3-astra` is one: 8/40 per million up to 272k
+        // prompt tokens, 16/60 above it, with its cheapest ZDR row also 8/40. Clearing the marker
+        // would advertise a flat price for a request that costs double on input.
       },
+      // `isFree` was computed from the headline price by processModel(), so leaving it alone lets the
+      // webview's "free only" filter disagree with the label the user is reading.
+      isFree: promptPerMillion === 0 && completionPerMillion === 0,
     };
   });
 }

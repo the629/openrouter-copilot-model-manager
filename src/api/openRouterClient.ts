@@ -4,7 +4,7 @@ import { Logger } from '../utils/logger';
 import { normalizeApiKey } from '../utils/apiKeyUtils';
 import { parseModelReasoning } from '../utils/reasoningEffort';
 import { isVariablePrice } from '../utils/servedModel';
-import { buildZdrPrices, applyZdrPrices, ZdrEndpointRow } from '../utils/zdrPricing';
+import { buildZdrPrices, applyZdrPrices, ZdrEndpointRow, ZdrPrices } from '../utils/zdrPricing';
 
 const BASE_URL = 'https://openrouter.ai/api/v1';
 const MODELS_ENDPOINT = `${BASE_URL}/models`;
@@ -146,9 +146,6 @@ export class OpenRouterClient {
   }
 
   /**
-   * Transform a raw OpenRouter model into our ProcessedModel format.
-   */
-  /**
    * The ZDR endpoint price map, or an empty map on any failure.
    *
    * Deliberately non-throwing: this is an enhancement to the catalogue, and an unreachable feed must
@@ -158,8 +155,8 @@ export class OpenRouterClient {
    */
   private async fetchZdrPrices(
     headers: Record<string, string>
-  ): Promise<{ byId: Map<string, [number, number]>; rows: number }> {
-    const empty = { byId: new Map<string, [number, number]>(), rows: 0 };
+  ): Promise<ZdrPrices> {
+    const empty: ZdrPrices = { byId: new Map<string, [number, number]>(), rows: 0 };
     try {
       // The feed carries no account data, so the Authorization header is not sent with it.
       const zdrHeaders: Record<string, string> = {

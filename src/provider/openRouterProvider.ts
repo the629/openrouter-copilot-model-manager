@@ -1345,7 +1345,7 @@ export class OpenRouterChatProvider implements vscode.LanguageModelChatProvider 
     if (m.reasoning) {
       caps.push(`thinking (${m.reasoning.supportedEfforts.join('/')})`);
     }
-    const price = formatPriceTooltip(m.pricing, (m as { zdr?: boolean }).zdr);
+    const price = formatPriceTooltip(m.pricing, m.zdr);
     return `${m.name} (${m.id})${caps.length ? ' — ' + caps.join(', ') : ''}${price ? '\n' + price : ''}`;
   }
 

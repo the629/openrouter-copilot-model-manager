@@ -40,9 +40,11 @@ export function pickerLabel(
     return model.name;
   }
 
-  // ZDR-marker: this figure is the zero-retention endpoint's price, not the headline. It is worth
-  // saying, because on a ZDR key it is the number that will actually be billed and it can differ
-  // substantially from the catalogue (ergo-1.0: 0.80/2.40 against 1.00/3.00).
+  // ZDR-marker: this figure came from the zero-retention endpoint feed rather than the headline. It
+  // is a FLOOR, not the bill. Measured 2026-12-13: deepseek-v4.1-flash-1017 had 56 ZDR endpoints
+  // whose prompt price spans 0.02 to 1.2 per million (60x), so the endpoint that actually serves a
+  // request can cost far more than the cheapest one quoted here. Saying "ZDR" identifies the basis;
+  // it must not imply a guarantee about the bill.
   const basis = model.zdr ? ' (ZDR)' : '';
   const price = ` · $${formatPricePerMillion(prompt)}/$${formatPricePerMillion(completion)}`;
   return model.name + price + (model.pricing?.tiered ? '±' : '') + basis;
@@ -60,5 +62,7 @@ export function formatPriceTooltip(
   }
   const base = `Price: $${formatPricePerMillion(prompt)}/M input, $${formatPricePerMillion(completion)}/M output`;
   const tier = pricing?.tiered ? `${base} (varies - see the model page)` : base;
-  return zdr ? `${tier} - zero-data-retention endpoint price` : tier;
+  return zdr
+    ? `${tier} - cheapest zero-data-retention endpoint; the one serving a request may cost more`
+    : tier;
 }

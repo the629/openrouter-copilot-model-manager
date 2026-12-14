@@ -49,6 +49,12 @@ export interface OpenRouterModelsResponse {
 
 /** Processed model with computed properties for UI */
 export interface ProcessedModel {
+  /**
+   * True when `pricing` came from the zero-data-retention endpoint feed rather than the catalogue
+   * headline. Set by applyZdrPrices(); the picker label uses it to name the basis.
+   */
+  zdr?: boolean;
+
   id: string;
   name: string;
   description: string;

@@ -70,8 +70,9 @@ test('a model with a ZDR price is repriced; one without keeps the catalogue pric
   assert.equal(out[0].pricing?.promptPerMillion, 0.8);
   assert.equal(out[0].pricing?.completionPerMillion, 2.4);
   assert.equal(out[0].zdr, true);
-  // The ZDR endpoint price is one tier, so the catalogue's "±" must not survive onto it.
-  assert.equal(out[0].pricing?.tiered, false);
+  // The tier is a model property (pricing.overrides), not an endpoint one, so repricing must not
+  // clear it: 36 of the 86 override-bearing models appear in the ZDR feed.
+  assert.equal(out[0].pricing?.tiered, true);
 
   assert.equal(out[1].pricing?.promptPerMillion, 2.0);
   assert.equal(out[1].zdr, undefined);
@@ -96,22 +97,51 @@ test('the label says which basis the price came from', () => {
 });
 
 test('the ZDR marker does not disturb the tier marker or the free case', () => {
-  const tiered = {
-    name: 'T',
-    pricing: { promptPerMillion: 1, completionPerMillion: 2, tiered: true },
-    zdr: true,
-  };
-  assert.ok(pickerLabel(tiered).endsWith('± (ZDR)'));
+  // `±` is a MODEL property (pricing.overrides: token thresholds and UTC windows), so it must survive
+  // repricing. Measured 2026-12-13: 86 of the 466 catalogue models carry overrides and 36 of them
+  // appear in the ZDR feed. openai/gpt-6.3-astra bills 8/40 per million up to 272k prompt tokens and
+  // 16/60 above, with its cheapest ZDR row also 8/40 - so dropping the marker would advertise a flat
+  // price for a request that costs double on input.
+  const models = [
+    { id: 'a/x', name: 'a/x', pricing: { promptPerMillion: 8, completionPerMillion: 40, tiered: true } },
+  ];
+  const { byId } = buildZdrPrices([
+    { model_id: 'a/x', pricing: { prompt: '0.000008', completion: '0.00004' } },
+  ]);
+  const out = applyZdrPrices(models, { byId, rows: 1 });
+
+  assert.equal(out[0].pricing?.tiered, true, 'a model-level tier must not be cleared by repricing');
+  assert.equal(pickerLabel(out[0]), 'a/x · $8.00/$40.00± (ZDR)');
 
   const free = { name: 'F', pricing: { promptPerMillion: 0, completionPerMillion: 0 }, zdr: true };
   assert.equal(pickerLabel(free), 'F', 'a free model gets no price and no basis marker');
+});
+
+test('repricing reconciles isFree with the price now shown', () => {
+  // isFree is computed from the headline by processModel(), so leaving it alone lets the webview's
+  // "free only" filter disagree with the label the user is reading.
+  const models = [
+    { id: 'a/paid', pricing: { promptPerMillion: 1, completionPerMillion: 2 }, isFree: false },
+    { id: 'b/free', pricing: { promptPerMillion: 0, completionPerMillion: 0 }, isFree: true },
+  ];
+  const { byId } = buildZdrPrices([
+    // A priced model whose cheapest ZDR row is free.
+    { model_id: 'a/paid', pricing: { prompt: '0', completion: '0' } },
+    // A free model that a ZDR endpoint prices - the case where the filter would lie.
+    { model_id: 'b/free', pricing: { prompt: '0.000001', completion: '0.000002' } },
+  ]);
+  const out = applyZdrPrices(models, { byId, rows: 2 });
+
+  assert.equal(out[0].isFree, true, 'a free ZDR price makes the model free');
+  assert.equal(out[1].isFree, false, 'a priced ZDR row makes a "free" model not free');
 });
 
 test('the tooltip distinguishes a ZDR figure from a catalogue one', () => {
   const pricing = { promptPerMillion: 0.375, completionPerMillion: 1.875 };
   assert.equal(
     formatPriceTooltip(pricing, true),
-    'Price: $0.38/M input, $1.88/M output - zero-data-retention endpoint price'
+    'Price: $0.38/M input, $1.88/M output - cheapest zero-data-retention endpoint; ' +
+      'the one serving a request may cost more'
   );
   assert.equal(formatPriceTooltip(pricing, false), 'Price: $0.38/M input, $1.88/M output');
   assert.equal(formatPriceTooltip(undefined, true), '');
